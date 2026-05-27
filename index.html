@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>16:9 影片轉換神器 (點唱機專用)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- 引入 FFmpeg.wasm 核心腳本 -->
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f3f4f6;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        .progress-bar-container {
+            width: 100%;
+            background-color: #e5e7eb;
+            border-radius: 9999px;
+            overflow: hidden;
+            height: 0.75rem;
+            margin-top: 1rem;
+        }
+        .progress-bar {
+            height: 100%;
+            background-color: #3b82f6;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body class="min-h-screen py-10 px-4 flex flex-col items-center">
+
+    <div class="max-w-xl w-full bg-white rounded-2xl shadow-xl overflow-hidden">
+        <!-- 標頭 -->
+        <div class="bg-indigo-600 px-6 py-6 text-center">
+            <h1 class="text-2xl font-bold text-white flex items-center justify-center gap-2">
+                <i data-lucide="monitor-play" class="w-7 h-7"></i>
+                音圓點唱機影片轉檔工具
+            </h1>
+            <p class="text-indigo-100 text-sm mt-1">
+                解決手機直錄影片在點唱機播放會變形的問題
+            </p>
+        </div>
+
+        <!-- 內容區 -->
+        <div class="p-6 space-y-6">
+            
+            <!-- 上傳區塊 -->
+            <div id="uploadZone" class="border-4 border-dashed border-indigo-200 rounded-xl p-8 text-center hover:bg-indigo-50 transition-colors cursor-pointer relative bg-gray-50">
+                <input type="file" id="videoInput" accept="video/mp4,video/x-m4v,video/quicktime,video/*">
+                <div class="flex flex-col items-center justify-center space-y-3 pointer-events-none">
+                    <div class="bg-indigo-100 p-4 rounded-full text-indigo-600">
+                        <i data-lucide="video" class="w-12 h-12"></i>
+                    </div>
+                    <div>
+                        <p class="text-xl font-bold text-gray-700">第一步：點擊這裡選擇影片</p>
+                        <p class="text-sm text-gray-500 mt-1">選擇你要放進點唱機的影片 (支援 MP4, MOV 等)</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 檔案資訊區塊 (初始隱藏) -->
+            <div id="fileInfoArea" class="hidden bg-indigo-50 rounded-lg p-4 border border-indigo-100">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <i data-lucide="check-circle-2" class="w-6 h-6 text-green-500"></i>
+                        <div>
+                            <p id="fileName" class="font-bold text-gray-800 break-all"></p>
+                            <p id="fileSize" class="text-sm text-gray-500"></p>
+                        </div>
+                    </div>
+                    <button id="clearBtn" class="text-gray-400 hover:text-red-500 p-1">
+                        <i data-lucide="trash-2" class="w-5 h-5"></i> 重選
+                    </button>
+                </div>
+            </div>
+
+            <!-- 設定區塊 -->
+            <div class="space-y-3 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <label class="block font-bold text-gray-700 text-lg">第二步：選擇兩側的顏色</label>
+                <p class="text-sm text-gray-500">直的影片轉換後，左右兩邊空出來的地方要填什麼顏色？</p>
+                <div class="flex gap-6 mt-2">
+                    <label class="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-gray-200">
+                        <input type="radio" name="bgColor" value="black" checked class="w-5 h-5 text-indigo-600">
+                        <span class="text-gray-800 font-medium">填滿黑色</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-gray-200">
+                        <input type="radio" name="bgColor" value="white" class="w-5 h-5 text-indigo-600">
+                        <span class="text-gray-800 font-medium">填滿白色</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 操作按鈕 -->
+            <button id="convertBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xl font-bold py-5 px-8 rounded-xl shadow-lg transition-all flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                <i data-lucide="wand-2" class="w-6 h-6"></i>
+                第三步：開始轉換！
+            </button>
+
+            <!-- 狀態提示與進度條 -->
+            <div id="statusArea" class="hidden bg-blue-50 p-5 rounded-xl border border-blue-200 text-center">
+                <div class="flex items-center justify-center gap-3 text-blue-800 mb-2">
+                    <i data-lucide="loader-2" class="w-6 h-6 animate-spin"></i>
+                    <span id="statusText" class="font-bold text-lg">正在準備轉換工具...</span>
+                </div>
+                <div class="progress-bar-container">
+                    <div id="progressBar" class="progress-bar"></div>
+                </div>
+                <p id="progressText" class="text-sm font-bold text-blue-600 mt-2">0%</p>
+                <p class="text-xs text-gray-500 mt-3">請不要關閉此網頁，視影片大小可能需要幾分鐘時間。</p>
+            </div>
+
+            <!-- 錯誤訊息 -->
+            <div id="errorArea" class="hidden bg-red-50 text-red-700 p-4 rounded-lg border border-red-200 flex items-start gap-3">
+                 <i data-lucide="alert-triangle" class="w-6 h-6 flex-shrink-0 mt-0.5"></i>
+                 <div>
+                     <span class="font-bold block">轉換失敗</span>
+                     <span id="errorText" class="text-sm"></span>
+                 </div>
+            </div>
+
+            <!-- 下載區塊 -->
+            <div id="downloadArea" class="hidden text-center pt-2">
+                <div class="bg-green-100 text-green-800 px-4 py-3 rounded-lg font-bold mb-4 flex items-center justify-center gap-2">
+                    <i data-lucide="party-popper" class="w-6 h-6"></i>
+                    轉換大成功！
+                </div>
+                <a id="downloadLink" class="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white text-xl font-bold py-5 px-8 rounded-xl shadow-lg transition-all cursor-pointer">
+                    <i data-lucide="download" class="w-6 h-6"></i>
+                    點我下載轉好的影片
+                </a>
+                <p class="text-sm text-gray-500 mt-4">下載後，您可以將這個影片放進隨身碟，插到點唱機播放。</p>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 影片資訊解析用 (隱藏) -->
+    <video id="hiddenVideo" class="hidden"></video>
+
+    <script>
+        lucide.createIcons();
+        const { FFmpeg } = FFmpegWASM;
+        let ffmpeg = null;
+
+        const uploadZone = document.getElementById('uploadZone');
+        const videoInput = document.getElementById('videoInput');
+        const fileInfoArea = document.getElementById('fileInfoArea');
+        const fileNameEl = document.getElementById('fileName');
+        const fileSizeEl = document.getElementById('fileSize');
+        const clearBtn = document.getElementById('clearBtn');
+        const convertBtn = document.getElementById('convertBtn');
+        const statusArea = document.getElementById('statusArea');
+        const statusText = document.getElementById('statusText');
+        const progressBar = document.getElementById('progressBar');
+        const progressText = document.getElementById('progressText');
+        const errorArea = document.getElementById('errorArea');
+        const errorText = document.getElementById('errorText');
+        const downloadArea = document.getElementById('downloadArea');
+        const downloadLink = document.getElementById('downloadLink');
+        const hiddenVideo = document.getElementById('hiddenVideo');
+
+        let selectedFile = null;
+        let originalWidth = 0;
+        let originalHeight = 0;
+
+        async function initFFmpeg() {
+            if (ffmpeg === null) {
+                ffmpeg = new FFmpeg();
+                ffmpeg.on('progress', ({ progress }) => {
+                    const p = Math.max(0, Math.min(100, Math.round(progress * 100)));
+                    progressBar.style.width = `${p}%`;
+                    progressText.textContent = `${p}%`;
+                });
+                await ffmpeg.load({
+                    coreURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+                    wasmURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm',
+                });
+            }
+        }
+
+        function formatBytes(bytes) {
+            if (!+bytes) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+        }
+
+        function showError(msg) {
+            errorText.textContent = msg;
+            errorArea.classList.remove('hidden');
+            statusArea.classList.add('hidden');
+            convertBtn.disabled = false;
+        }
+
+        function hideError() {
+            errorArea.classList.add('hidden');
+        }
+
+        function handleFileSelect(file) {
+            if (!file) return;
+            if (!file.type.startsWith('video/')) {
+                showError('請選擇正確的影片檔案。');
+                return;
+            }
+            hideError();
+            downloadArea.classList.add('hidden');
+            selectedFile = file;
+            fileNameEl.textContent = file.name;
+            fileSizeEl.textContent = formatBytes(file.size);
+            uploadZone.classList.add('hidden');
+            fileInfoArea.classList.remove('hidden');
+
+            const fileURL = URL.createObjectURL(file);
+            hiddenVideo.src = fileURL;
+            hiddenVideo.onloadedmetadata = function() {
+                originalWidth = hiddenVideo.videoWidth;
+                originalHeight = hiddenVideo.videoHeight;
+                URL.revokeObjectURL(fileURL);
+            };
+        }
+
+        uploadZone.addEventListener('click', () => videoInput.click());
+        videoInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) handleFileSelect(e.target.files[0]);
+        });
+
+        clearBtn.addEventListener('click', () => {
+            selectedFile = null;
+            originalWidth = 0;
+            originalHeight = 0;
+            videoInput.value = '';
+            fileInfoArea.classList.add('hidden');
+            uploadZone.classList.remove('hidden');
+            downloadArea.classList.add('hidden');
+            hideError();
+        });
+
+        convertBtn.addEventListener('click', async () => {
+            if (!selectedFile) {
+                showError('請先點擊第一步選擇影片！');
+                return;
+            }
+            if (originalHeight === 0 || originalWidth === 0) {
+                showError('無法讀取影片尺寸，請重新選擇影片看看。');
+                return;
+            }
+
+            hideError();
+            convertBtn.disabled = true;
+            statusArea.classList.remove('hidden');
+            downloadArea.classList.add('hidden');
+            progressBar.style.width = '0%';
+            progressText.textContent = '0%';
+
+            try {
+                statusText.textContent = '正在準備工具 (第一次使用會稍久一點)...';
+                await initFFmpeg();
+
+                statusText.textContent = '正在讀取您的影片...';
+                const inputName = 'input.mp4';
+                const outputName = 'output.mp4';
+                
+                const fileData = new Uint8Array(await selectedFile.arrayBuffer());
+                await ffmpeg.writeFile(inputName, fileData);
+
+                statusText.textContent = '正在努力轉換中，請耐心等待...';
+                
+                let targetH = Math.floor(originalHeight / 2) * 2;
+                let targetW = Math.round(targetH * 16 / 9 / 2) * 2;
+                
+                const bgColor = document.querySelector('input[name="bgColor"]:checked').value;
+                let vfFilter = "";
+
+                if (originalWidth < targetW) {
+                    vfFilter = `pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=${bgColor}`;
+                } else if (originalWidth > targetW) {
+                    vfFilter = `crop=${targetW}:${targetH}:(iw-ow)/2:(ih-oh)/2`;
+                } else {
+                    vfFilter = `scale=${targetW}:${targetH}`;
+                }
+
+                await ffmpeg.exec([
+                    '-i', inputName,
+                    '-vf', vfFilter,
+                    '-c:v', 'libx264',
+                    '-preset', 'ultrafast', // 改用 ultrafast 讓沒耐心的使用者可以快點拿到結果
+                    '-crf', '28', // 稍微降低畫質要求換取速度，對點唱機通常足夠
+                    '-c:a', 'copy',
+                    outputName
+                ]);
+
+                statusText.textContent = '快完成囉...';
+
+                const data = await ffmpeg.readFile(outputName);
+                const videoBlob = new Blob([data.buffer], { type: 'video/mp4' });
+                const url = URL.createObjectURL(videoBlob);
+                
+                const originalNameBase = selectedFile.name.substring(0, selectedFile.name.lastIndexOf('.')) || selectedFile.name;
+                downloadLink.href = url;
+                downloadLink.download = `${originalNameBase}_給點唱機.mp4`;
+                
+                statusArea.classList.add('hidden');
+                downloadArea.classList.remove('hidden');
+
+                await ffmpeg.deleteFile(inputName);
+                await ffmpeg.deleteFile(outputName);
+
+            } catch (err) {
+                console.error(err);
+                showError('唉呀，發生問題了，請重新整理網頁再試一次。 (' + err.message + ')');
+            } finally {
+                convertBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
